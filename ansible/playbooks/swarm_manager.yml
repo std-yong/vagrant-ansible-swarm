@@ -1,0 +1,24 @@
+---
+- name: Initialize Docker Swarm on manager
+  hosts: manager
+  become: yes
+  tasks:
+    - name: Check current swarm status
+      command: docker info --format '{% raw %}{{.Swarm.LocalNodeState}}{% endraw %}'
+      register: swarm_state
+      changed_when: false
+
+    - name: Init swarm (only if inactive — keeps the playbook idempotent)
+      command: "docker swarm init --advertise-addr {{ manager_ip }}"
+      when: swarm_state.stdout != "active"
+
+    - name: Fetch worker join token
+      command: docker swarm join-token -q worker
+      register: worker_token
+      changed_when: false
+
+    - name: Write worker join token to /tmp (workers pull from here via delegate_to)
+      copy:
+        content: "{{ worker_token.stdout }}"
+        dest: /tmp/worker-join-token.txt
+        mode: '0644'

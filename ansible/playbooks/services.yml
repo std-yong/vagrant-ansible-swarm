@@ -1,0 +1,28 @@
+---
+- name: Deploy Portainer + Visualizer on manager
+  hosts: manager
+  become: yes
+  tasks:
+    - name: Create portainer service
+      community.docker.docker_swarm_service:
+        name: portainer
+        image: portainer/portainer-ce:latest
+        publish:
+          - { published_port: 9000, target_port: 9000 }
+        mounts:
+          - { source: /var/run/docker.sock, target: /var/run/docker.sock, type: bind }
+        placement:
+          constraints:
+            - node.role == manager
+
+    - name: Create visualizer service
+      community.docker.docker_swarm_service:
+        name: visualizer
+        image: dockersamples/visualizer:latest
+        publish:
+          - { published_port: 8081, target_port: 8080 }
+        mounts:
+          - { source: /var/run/docker.sock, target: /var/run/docker.sock, type: bind }
+        placement:
+          constraints:
+            - node.role == manager

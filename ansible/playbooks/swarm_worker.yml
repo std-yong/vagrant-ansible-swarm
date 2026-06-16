@@ -1,0 +1,24 @@
+---
+- name: Join workers to the swarm
+  hosts: workers
+  become: yes
+  tasks:
+    - name: Check if this node already belongs to a swarm
+      command: docker info --format '{% raw %}{{.Swarm.LocalNodeState}}{% endraw %}'
+      register: swarm_state
+      changed_when: false
+
+    - name: Fetch join token from manager (delegate_to crosses host boundary)
+      fetch:
+        src: /tmp/worker-join-token.txt
+        dest: /tmp/worker-join-token.txt
+        flat: yes
+      delegate_to: "{{ groups['manager'][0] }}"
+      when: swarm_state.stdout != "active"
+
+    - name: Join swarm as worker
+      shell: |
+        docker swarm join \
+          --token {{ lookup('file', '/tmp/worker-join-token.txt') }} \
+          {{ manager_ip }}:2377
+      when: swarm_state.stdout != "active"
