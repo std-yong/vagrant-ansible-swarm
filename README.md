@@ -42,7 +42,7 @@
 │   └── clean_known_hosts.sh               # 사건 #2 — vagrant destroy 후 SSH 키 충돌 방지
 ├── docs/
 │   ├── architecture.md                    # 전체 흐름 / 네트워크·포트 / 핵심 결정
-│   └── incidents/                         # 운영 중 마주친 4건의 의사결정 기록
+│   └── incidents/                         # 마주친 4건의 의사결정 기록
 │       ├── 01-vagrant-ansible-cycle.md
 │       ├── 02-ssh-known-hosts.md
 │       ├── 03-ansible-docker-sdk.md
@@ -100,13 +100,17 @@ vagrant destroy -f
 
 ---
 
-## 백엔드 지원자로서의 의미
+## 인프라 엔지니어 관점에서의 의미
 
-이 프로젝트는 **백엔드 코드가 컨테이너 안에서 어떻게 기동·종료·재배치되는지를 직접 다뤄본 경험**입니다.
+학습 환경(VirtualBox VM 3대, 호스트 전용 네트워크)에서 Swarm 클러스터 구성을 코드로 옮기고, 그 과정에서 막힌 문제를 원인과 처리 방식으로 나눠 기록한 프로젝트입니다.
 
-- **12-Factor App** — 설정의 환경변수화, 로그의 stdout 출력, stateless 프로세스. 컨테이너 라이프사이클을 직접 다뤄보고 나서야 이 원칙들이 컨테이너 환경에서 왜 *강제되는 제약*인지 이해했습니다.
-- **Graceful Shutdown** — Swarm이 컨테이너를 죽이고 새로 띄울 때 진행 중이던 요청은 어떻게 되는가. 이 질문이 Spring Boot의 `server.shutdown=graceful` + `spring.lifecycle.timeout-per-shutdown-phase` 설정의 필요성으로 직접 연결됐습니다.
-- **개발 환경 표준화** — Vagrant + Ansible 경험은 백엔드 팀에서 **"제 PC에선 됩니다"를 줄이기 위한 docker-compose 기반 로컬 환경 표준화**로 그대로 옮겨갈 수 있는 자산입니다.
+- **구성을 코드로 남김**: VM 정의는 `Vagrantfile`, 대상 호스트는 `ansible/inventory/hosts.ini`, Docker 설치부터 Swarm init과 worker join까지는 `ansible/playbooks/`의 Playbook 3개에 있습니다. 결과는 위 "검증" 절의 스크린샷 2장으로 남겼습니다.
+- **재실행을 고려한 구성**: `swarm_manager.yml`과 `swarm_worker.yml`은 Swarm 상태를 먼저 확인하고 이미 active면 init과 join을 건너뜁니다. join 토큰은 `delegate_to`로 manager에서 가져옵니다([사건 #1](docs/incidents/01-vagrant-ansible-cycle.md)). Playbook을 단계별로 나눈 이유는 [docs/architecture.md](docs/architecture.md)에 있습니다.
+- **장애 원인 추적과 처리 기록**
+  - [사건 #2](docs/incidents/02-ssh-known-hosts.md): VM 재생성 후 호스트 키 충돌, `scripts/clean_known_hosts.sh`로 처리
+  - [사건 #3](docs/incidents/03-ansible-docker-sdk.md): 대상 호스트의 Python `docker` SDK 누락, `swarm_setup.yml`에 설치 task 추가
+  - [사건 #4](docs/incidents/04-ssh-race-condition.md): `vagrant up` 직후 SSH 접속 타이밍 문제, 해결안만 정리하고 미적용
+- **임시 우회와 구조적 해결의 구분**: 사건 #2에서는 known_hosts 재등록을 학습 환경용 우회로 두고 운영용 대안(`accept-new`, CA 서명 호스트 인증서)을 따로 적었습니다. 사건 #3에서는 손으로 한 배포와 Playbook에 반영한 해결을 나눠 적었습니다.
 
 ---
 
@@ -116,6 +120,7 @@ vagrant destroy -f
 - **Auto Scaling 미구현** — Swarm은 K8s HPA 같은 메트릭 기반 자동 확장이 표준 기능에 없음. 외부 도구 연동이 다음 과제였지만 학습 시간 밖.
 - **모니터링 깊이 부족** — Portainer/Visualizer는 학습용 UI. 운영용 메트릭(Prometheus·Grafana)은 이후 `infra-eks-gitops`에서 본격 도입.
 - **`vagrant up` + Ansible 통합 미완성** — `config.vm.provision :ansible` 블록 활용이 다음 개선 ([incidents/04](docs/incidents/04-ssh-race-condition.md)).
+- **학습 환경 기준의 단순화**: worker join 토큰을 manager(권한 0644)와 Ansible 실행 호스트의 `/tmp`에 파일로 둠(`swarm_manager.yml`, `swarm_worker.yml`). SSH는 Vagrant 기본 insecure key 경로 사용(`hosts.ini`). Portainer, Visualizer 이미지는 `:latest` 태그(`services.yml`). 운영에 쓰려면 바꿔야 하는 부분.
 
 ---
 
